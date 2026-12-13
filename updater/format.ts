@@ -8,6 +8,7 @@ export const intervals = {
   infoblox: 360,
   kev: 60,
   network: 1440,
+  ror: 1440,
   mirageip: 1440,
   mirageurl: 1440,
   miragehash: 1440,
@@ -19,7 +20,7 @@ export const intervals = {
   phishing: 60,
 } as const
 export type Feed = keyof typeof intervals
-export type StandardFeed = Exclude<Feed, 'network'>
+export type StandardFeed = Exclude<Feed, 'network' | 'ror'>
 export const feeds = Object.keys(intervals) as Feed[]
 export function shouldRefresh(id: Feed, now: number) {
   return id !== 'ssl' || now < Date.UTC(2027, 1, 2)
@@ -47,5 +48,5 @@ export function groupKey(q: Query) {
   return q.value
 }
 export function shardId(feed: Feed, group: string) {
-  return 's' + group.slice(0, feed === 'feodo' ? 0 : feed === 'cert' ? 2 : feed === 'network' ? 3 : 1)
+  return 's' + group.slice(0, feed === 'feodo' ? 0 : feed === 'cert' || feed === 'ror' ? 2 : feed === 'network' ? 3 : 1)
 }

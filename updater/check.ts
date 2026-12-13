@@ -71,6 +71,7 @@ export async function checkPublishedIndex() {
       "2Workly · Domains",
       "OffSeq Mirage · URLs",
       "IPThreat Phishing",
+        "Research Organization Registry",
     ]),
     ["TweetFeed", "Aprensec", "2Workly · Hashes", "OffSeq Mirage · SHA-256"],
   ];

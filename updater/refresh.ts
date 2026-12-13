@@ -11,6 +11,7 @@ import {
   shouldRefresh,
 } from "./format.ts";
 import { buildNetwork } from "./network.ts";
+import { buildRor } from "./ror.ts";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { downloads, prepare, sha } from "./import.ts";
@@ -128,8 +129,7 @@ function metadata(
   return snapshot;
 }
 
-async function compressed(res: Response) {
-  const limit = 24 * 1024 * 1024;
+async function compressed(res: Response, limit = 24 * 1024 * 1024) {
   if (!res.body) throw Error("Missing network database");
   let bytes = 0;
   const parts: Uint8Array[] = [];
@@ -139,6 +139,67 @@ async function compressed(res: Response) {
     parts.push(chunk);
   }
   return Buffer.concat(parts);
+}
+// Zenodo's concept record points at the newest release. Only a numeric
+// record on this same origin is an acceptable redirect. No search terms.
+export async function rorIndex(request: Requester, prev: Snapshot | undefined, time: number) {
+  const origin = "https://zenodo.org";
+  const get = (path: string) =>
+    request(origin + path, {
+      headers: { "User-Agent": "Nulx OSINT / contact@nulxlinux.com" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(90000),
+    });
+  let release = await get("/api/records/6347574");
+  if ([301, 302, 303, 307, 308].includes(release.status)) {
+    const url = new URL(release.headers.get("location") || "", origin);
+    if (url.origin !== origin || !/^\/api\/records\/\d+$/.test(url.pathname))
+      throw Error("Unknown catalog URL");
+    release = await get(url.pathname);
+  }
+  if (release.status !== 200) throw Error("Catalog unavailable");
+  const result = JSON.parse(await boundedText(release, 524288));
+  const file = result.files?.[0];
+  const day = result.metadata?.publication_date;
+  if (
+    result.files?.length !== 1 ||
+    !Number.isSafeInteger(result.id) ||
+    String(result.conceptrecid) !== "6347574" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+    !(Date.parse(day) <= time) ||
+    !/^v2\.\d+(?:\.\d+)?-\d{4}-\d{2}-\d{2}-ror-data\.zip$/.test(file.key) ||
+    !/^md5:[a-f0-9]{32}$/.test(file.checksum) ||
+    !Number.isSafeInteger(file.size) ||
+    file.size < 1000000 ||
+    file.size > 64 * 1024 * 1024
+  )
+    throw Error("Unexpected catalog metadata");
+  const tag = '"' + file.checksum + '"';
+  if (prev && prev.etag === tag)
+    return {
+      snapshot: { ...prev, fetched: new Date(time).toISOString() },
+      uploads: new Map<string, string>(),
+    };
+  const response = await get("/api/records/" + result.id + "/files/" + file.key + "/content");
+  if (response.status !== 200) throw Error("Directory unavailable");
+  const data = await compressed(response, 64 * 1024 * 1024);
+  if (data.length !== file.size || "md5:" + createHash("md5").update(data).digest("hex") !== file.checksum)
+    throw Error("Directory checksum mismatch");
+  const { count, excluded, shards, uploads } = buildRor(data);
+  if (count < 30000 || Object.keys(shards).length !== 256) throw Error("Directory incomplete");
+  const snapshot = metadata(
+    "ror",
+    new Response(),
+    prev,
+    time,
+    createHash("sha256").update(data).digest("hex"),
+    count,
+    excluded,
+    day,
+  );
+  snapshot.shards = shards;
+  snapshot.etag = tag;
+  return { snapshot, uploads };
 }
 async function networkIndex(res: Response, prev: Snapshot | undefined, time: number) {
   const gzip = await compressed(res);
@@ -187,6 +248,22 @@ async function updateOne(
   const headers = new Headers();
   if (prev?.etag) headers.set("If-None-Match", prev.etag);
   else if (prev?.modified) headers.set("If-Modified-Since", prev.modified);
+  const previous = prev?.version ?? null;
+  const publish = async ({ uploads, snapshot }: { uploads: Map<string, string>; snapshot: Snapshot }) => {
+    const changed = [...uploads].filter(([hash]) => !known.has(hash));
+    for (let i = 0; i < changed.length; i += 5) {
+      const responses = await Promise.allSettled(
+        changed.slice(i, i + 5).map(async ([hash, body]) => {
+          await api({ op: "put", id, hash, body });
+          known.add(hash);
+        }),
+      );
+      if (responses.some((result) => result.status === "rejected")) throw Error("Partition upload failed");
+    }
+    await api({ op: "activate", id, snapshot, previous });
+    return snapshot.version === previous ? "revalidated" : "activated";
+  };
+  if (id === "ror") return publish(await rorIndex(request, prev, time));
   const url = id === "network" ? "https://iptoasn.com/data/ip2asn-combined.tsv.gz" : downloads[id];
   const res = await request(url, {
     headers,
@@ -199,7 +276,6 @@ async function updateOne(
     if (Number.isSafeInteger(until) && until > Date.now()) await api({ op: "backoff", id, until });
     throw Error("Provider temporarily limited requests");
   }
-  const previous = prev?.version ?? null;
   if (res.status === 304 && prev && (prev.etag || prev.modified)) {
     await api({ op: "activate", id, previous, snapshot: { ...prev, fetched: new Date(time).toISOString() } });
     return "revalidated";
@@ -220,19 +296,7 @@ async function updateOne(
           prev,
           time,
         );
-  const changed = [...uploads].filter(([hash]) => !known.has(hash));
-  // Wait for every in-flight operation before starting another batch or feed.
-  for (let i = 0; i < changed.length; i += 5) {
-    const responses = await Promise.allSettled(
-      changed.slice(i, i + 5).map(async ([hash, body]) => {
-        await api({ op: "put", id, hash, body });
-        known.add(hash);
-      }),
-    );
-    if (responses.some((result) => result.status === "rejected")) throw Error("Partition upload failed");
-  }
-  await api({ op: "activate", id, snapshot, previous });
-  return "activated";
+  return publish({ uploads, snapshot });
 }
 
 export async function refresh(request: Requester, token: () => Promise<string>) {

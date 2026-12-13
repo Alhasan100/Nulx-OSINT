@@ -21,7 +21,9 @@ Paste a public IP address, domain, HTTP or HTTPS URL, file digest, certificate f
 
 The IP heading shows a plain-text address. **Copy IP** keeps the original notation. **Copy defanged** inserts brackets around dots to reduce accidental clicks in tickets and chat. The network panel shows the organization announcing the network, its country and its autonomous system number, even when there are no reports. This information cannot identify the subscriber or their location.
 
-The chart counts each applicable feed once. Select a row to jump to its evidence. Network information is separate from threat matches. Stale data does not raise the verdict.
+Domain results can include a listed organization, country, type and ROR identifier. A listing shows an association with a domain or website. It cannot verify a registrant or the safety of an individual page. Suffixes do not prove the location of a service.
+
+The chart counts each applicable feed once. Select a row to jump to its evidence. Network and organization information is separate from threat matches. Stale data does not raise the verdict.
 
 **Phishing review** distinguishes the exact URL from a hostname, parent domain or another reported page. Email headers stay local. The review compares sender and reply domains and highlights reported authentication failures. Confirm pasted results at your mail gateway. Neither a link nor an attachment is opened.
 
@@ -43,6 +45,7 @@ The [workflow](.github/workflows/refresh.yml) is scheduled every five minutes an
 | [Infoblox Threat Intel](https://github.com/infobloxopen/threat-intelligence/tree/main/indicators) | Campaign indicators by Infoblox under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Selected fields are normalized, deduplicated and partitioned by digest. |
 | [CISA KEV](https://github.com/cisagov/kev-data) | Exact CVE catalog entries, dates and recommended actions. CC0. |
 | [IPtoASN](https://iptoasn.com/) | IPv4 and IPv6 network context. PDDL 1.0. |
+| [Research Organization Registry](https://ror.readme.io/docs/data-dump) | Active organizations with a unique domain or website. CC0. The updater checks the latest [release](https://doi.org/10.5281/zenodo.6347574) daily. |
 | [IPThreat](https://ipthreat.net/) and [IPThreat Phishing](https://ipthreat.net/listsphishing) | Data from IPThreat. Exact IPs at level 90 or above and reported URLs including unconfirmed submissions. Normalized and filtered under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). [Attribution terms](https://ipthreat.net/license). |
 | [Mirage Feed by OffSeq Mirage](https://github.com/offseq/mirage-feed) | IPv4, URL and SHA-256 feeds under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Normalized and filtered. Publication is delayed by 24 hours. |
 | [Aprensec](https://www.aprensec.com/docs/threat-data) | Publisher's own file digest list. CC0. |
@@ -50,7 +53,7 @@ The [workflow](.github/workflows/refresh.yml) is scheduled every five minutes an
 
 Only the designated public repository on the main branch is eligible for either job. The workflows use standard GitHub-hosted Linux runners without artifact uploads or dependency caching. The refresh can also be dispatched by the site's scheduler. All runs share the same per-source time limits. Updates require no visitor action and do not send search terms to providers.
 
-To test the updater offline after installing its locked dependencies, use Node.js 24, run `npm ci --ignore-scripts` and then `npm test`. Publishing is restricted to this repository's scheduled or manually dispatched workflow on the main branch. The updater uses a short-lived GitHub identity. No long-lived Cloudflare credentials are needed in GitHub.
+To test the updater offline after installing its locked dependencies, use Node.js 24 and Python 3 (standard library only), run `npm ci --ignore-scripts` and then `npm test`. Publishing is restricted to the designated workflow on the main branch. The updater uses a short-lived GitHub identity. No long-lived Cloudflare credentials are needed in GitHub.
 
 ## Contact
 

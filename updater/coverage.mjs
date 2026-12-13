@@ -26,6 +26,7 @@ for (const name of [
   "Infoblox Threat Intel",
   "CISA KEV",
   "IPtoASN",
+  "Research Organization Registry",
   "OffSeq Mirage · IPv4",
   "OffSeq Mirage · URLs",
   "OffSeq Mirage · SHA-256",
