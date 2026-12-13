@@ -27,9 +27,13 @@ The chart counts each applicable feed once. Select a row to jump to its evidence
 
 **Phishing review** distinguishes the exact URL from a hostname, parent domain or another reported page. Email headers stay local. The review compares sender and reply domains and highlights reported authentication failures. Confirm pasted results at your mail gateway. Neither a link nor an attachment is opened.
 
-Read the source name, scope, timestamp and limitations. A report for another page on a shared host is context. No known matches does not guarantee safety. A checksum comparison establishes whether two digests agree. It does not establish a publisher's identity.
+Read the source name, scope, timestamp and limitations. A report for another page on a shared host is context. **No threat report found** means that particular source has no relevant report in its current snapshot. A directory can still list an organization. Neither finding guarantees safety. A checksum comparison establishes whether two digests agree. It does not establish a publisher's identity.
 
 The public statistics count accepted lookups. They do not publish search terms, individual histories or profiles. Private cases and direct provider submissions are disabled. The IP reporting tool creates a local draft.
+
+**Searches on this platform** shows delayed daily totals for a public IP address or domain. Today and yesterday are omitted. Counts below ten are hidden and larger counts are rounded down to multiples of five. A dash means hidden or unavailable. Counts include repeats. Trend totals use keyed identifiers and expire after nine UTC days during scheduled cleanup. Local checks are excluded.
+
+**Abuse reports** summarizes the available categories and times. TweetFeed post counts require a distinct post identifier and refer only to the exact indicator in the seven-day snapshot. The chart uses up to 30 dated posts. It does not expose authors or reproduce comments. A submission count does not establish how many people reported an indicator.
 
 ## Open feed updater
 
@@ -44,6 +48,8 @@ The [workflow](.github/workflows/refresh.yml) is scheduled every five minutes an
 | [Feodo Tracker](https://feodotracker.abuse.ch/blocklist/) and [SSLBL](https://sslbl.abuse.ch/) | Recommended botnet IP list and SHA-1 certificate fingerprints. [abuse.ch terms](https://abuse.ch/terms-of-use/), section 3.4. Old snapshots are historical. |
 | [Infoblox Threat Intel](https://github.com/infobloxopen/threat-intelligence/tree/main/indicators) | Campaign indicators by Infoblox under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Selected fields are normalized, deduplicated and partitioned by digest. |
 | [CISA KEV](https://github.com/cisagov/kev-data) | Exact CVE catalog entries, dates and recommended actions. CC0. |
+| [IPinfo Lite](https://ipinfo.io/lite) | Estimated IP country, network and ASN via the [NetworkCats daily mirror](https://github.com/NetworkCats/IPinfoLite-Download). Normalized and compressed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). |
+| [IANA RDAP directory](https://www.iana.org/assignments/rdap-dns/) | HTTPS service hostname for each listed suffix. Individual registrations are never requested. |
 | [IPtoASN](https://iptoasn.com/) | IPv4 and IPv6 network context. PDDL 1.0. |
 | [Research Organization Registry](https://ror.readme.io/docs/data-dump) | Active organizations with a unique domain or website. CC0. The updater checks the latest [release](https://doi.org/10.5281/zenodo.6347574) daily. |
 | [IPThreat](https://ipthreat.net/) and [IPThreat Phishing](https://ipthreat.net/listsphishing) | Data from IPThreat. Exact IPs at level 90 or above and reported URLs including unconfirmed submissions. Normalized and filtered under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). [Attribution terms](https://ipthreat.net/license). |

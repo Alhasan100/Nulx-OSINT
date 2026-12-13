@@ -18,9 +18,11 @@ export const intervals = {
   workhash: 1440,
   ipthreat: 60,
   phishing: 60,
+  rdap: 1440,
+  lite: 360,
 } as const
 export type Feed = keyof typeof intervals
-export type StandardFeed = Exclude<Feed, 'network' | 'ror'>
+export type StandardFeed = Exclude<Feed, 'network' | 'ror' | 'lite' | 'rdap'>
 export const feeds = Object.keys(intervals) as Feed[]
 export function shouldRefresh(id: Feed, now: number) {
   return id !== 'ssl' || now < Date.UTC(2027, 1, 2)
@@ -29,7 +31,7 @@ export function allowsLargeDrop(id: Feed) {
   return id === 'feodo' || id === 'mirageurl' || id === 'miragehash'
 }
 export type Query = { kind: string; value: string; host?: string; domain?: string }
-export type Row = { observed?: string; category?: string; action?: string; origin?: string; reports?: number }
+export type Row = { observed?: string; category?: string; action?: string; origin?: string; reportTimes?: string[]; reports?: number }
 export type Shard = Record<string, Row | 1>
 export interface Snapshot {
   version: string

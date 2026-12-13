@@ -64,7 +64,37 @@ function json(body: string) {
   }
 }
 
+// Only complete, generic labels published as tags can reach a public summary.
+const categories = [
+  'Phishing', 'Malware', 'Ransomware', 'Spam', 'Scam', 'Fraud', 'Botnet', 'Trojan', 'Spyware', 'Adware',
+  'Malspam', 'Infostealer', 'Keylogger', 'Backdoor', 'Smishing', 'Malvertising', 'Cryptomining', 'DDoS', 'APT', 'C2',
+]
+function communityCategory(tags: unknown) {
+  const values = new Set<string>()
+  if (Array.isArray(tags)) {
+    for (const tag of tags)
+      if (typeof tag === 'string' && /^#?[a-z0-9]{2,20}$/i.test(tag))
+        values.add(tag.replace(/^#/, '').toLowerCase())
+  }
+  let label = ''
+  for (const category of categories) {
+    if (!values.has(category.toLowerCase())) continue
+    const next = label ? label + ', ' + category : category
+    if (next.length > 120) break
+    label = next
+  }
+  return label || 'Community report'
+}
+
+function postOrigin(tweet: unknown) {
+  const value = typeof tweet === 'string' || Number.isSafeInteger(tweet) ? String(tweet) : ''
+  const id = /^[1-9]\d{0,19}$/.test(value) ? value :
+    /^https?:\/\/(?:(?:www|mobile)\.)?(?:twitter|x)\.com\/(?:\w{1,30}|i\/web)\/status\/([1-9]\d{0,19})\/?(?:[?#]\S*)?$/i.exec(value)?.[1]
+  return id ? 'tweet-' + sha(id).slice(0, 24) : undefined
+}
+
 export function prepare(id: StandardFeed, body: string, now: number) {
+  const origins = new Map<string, Map<string,string> | null>()
   const shards = new Map<string, Shard>()
   const kinds = new Set<string>()
   const samples = new Map<string, Query>()
@@ -81,6 +111,30 @@ export function prepare(id: StandardFeed, body: string, now: number) {
     const key = sha(item.kind + '\0' + item.value)
     const prior = shard[key]
     if (!prior && !page) count++
+    if (id === 'tweet' && row !== 1) {
+      const current = Date.parse(row.observed ?? '')
+      const previous = prior && prior !== 1 ? prior : undefined
+      const before = Date.parse(previous?.observed ?? '')
+      const latest = previous && before > current ? previous : row
+      const since = now - 7 * 86400000
+      if (page || current < since) {
+        shard[key] = latest
+        return
+      }
+      // A missing post ID makes the distinct total unknowable. Never substitute a username or date.
+      if (!origins.has(key)) origins.set(key, new Map());
+      const times = origins.get(key);
+      if (!row.origin || !row.observed) origins.set(key, null);
+      else if (times && (times.get(row.origin) ?? "") < row.observed) times.set(row.origin,row.observed);
+      const reports = origins.get(key)?.size;
+      const labels = before >= since ? [previous?.category, row.category] : [row.category]
+      shard[key] = {
+        observed: latest.observed, origin: latest.origin,
+        category: communityCategory(labels.flatMap((label) => label?.split(', ') ?? [])),
+        ...(reports ? { reports } : {}),
+      }
+      return
+    }
     // Keep only the newest report for a repeated indicator, never sum scores.
     if (!prior || (row !== 1 && prior !== 1 && (row.observed ?? '') > (prior.observed ?? '')))
       shard[key] = row
@@ -217,10 +271,7 @@ export function prepare(id: StandardFeed, body: string, now: number) {
       const kind = item.type === 'sha256' || item.type === 'md5' ? 'hash' : item.type
       if (kind === 'hash')
         assert(item.value?.length === (item.type === 'md5' ? 32 : 64), 'Hash algorithm mismatch')
-      // Retain a non-personal origin key for deduplication. No tweet, author or link is displayed.
-      const origin =
-        'tweet-' + sha(String(item.tweet ?? item.date) + ':' + String(item.user ?? '')).slice(0, 24)
-      add(kind, item.value, { observed, origin, category: 'Community report' })
+      add(kind, item.value, { observed, origin: postOrigin(item.tweet), category: communityCategory(item.tags) })
     }
     assert(kinds.size === 4, 'Missing expected community indicator types')
   } else if (id === 'infoblox') {
@@ -251,5 +302,9 @@ export function prepare(id: StandardFeed, body: string, now: number) {
     excluded <= (id === 'tweet' || id === 'mirageurl' || id === 'phishing' ? count : count / 10),
     'Too many out-of-scope rows',
   )
+  if (origins.size) for (const shard of shards.values()) for (const [key, row] of Object.entries(shard)) {
+    const times = origins.get(key);
+    if(row!==1 && times?.size) row.reportTimes = [...times.values()].sort().slice(-30);
+  }
   return { shards, updated, count, excluded, samples }
 }

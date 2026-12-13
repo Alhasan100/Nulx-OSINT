@@ -33,7 +33,14 @@ export async function checkPublishedIndex() {
       throw Error("Unexpected response");
     console.log("Signed index check", path, Date.now() - start, "ms");
     return payload.outcomes as {
-      evidence: { source: string; status: string; scope: string; network?: { asn: string } }[];
+      evidence: {
+        source: string;
+        status: string;
+        scope: string;
+        network?: { asn: string };
+        location?: { country: string };
+        registry?: { suffix: string; provider: string };
+      }[];
     }[];
   }
   const [kev] = await post([{ kind: "cve", value: "CVE-2021-44228" }]);
@@ -60,6 +67,7 @@ export async function checkPublishedIndex() {
       "Feodo Tracker",
       "Infoblox Threat Intel",
       "IPtoASN",
+      "IPinfo Lite",
       "OffSeq Mirage · IPv4",
       "2Workly · IP",
       "IPThreat",
@@ -71,7 +79,8 @@ export async function checkPublishedIndex() {
       "2Workly · Domains",
       "OffSeq Mirage · URLs",
       "IPThreat Phishing",
-        "Research Organization Registry",
+      "Research Organization Registry",
+      "Registry RDAP",
     ]),
     ["TweetFeed", "Aprensec", "2Workly · Hashes", "OffSeq Mirage · SHA-256"],
   ];
@@ -85,6 +94,13 @@ export async function checkPublishedIndex() {
   }
   if (!others[0].evidence.some((e) => e.scope === "Network" && e.network?.asn))
     throw Error("Network context missing");
+  if (!others[0].evidence.some((e) => e.location?.country)) throw Error("IP country missing");
+  if (
+    !others
+      .slice(1, 3)
+      .every((o) => o.evidence.some((e) => e.registry?.suffix === "org" && e.registry.provider))
+  )
+    throw Error("Registry context missing");
   console.log(
     "Verified feed checks for IPv4, domain, URL and SHA-256:",
     others.map((o) => new Set(o.evidence.map((e) => e.source)).size).join(", "),

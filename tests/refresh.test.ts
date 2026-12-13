@@ -73,6 +73,30 @@ test('hourly community feeds keep compressed IP and phishing imports separate', 
   assert.throws(() => prepare('ipthreat', ipHeader + ipLine.replace(' 98 ', ' 101 '), Date.now()))
 })
 
+test('IPThreat accepts decoded HTTP gzip and omits invalid entity tags, retaining Last-Modified',async()=>{
+ const modified = new Date(Date.now()-10000).toUTCString()
+ const text = '# Format: IP # ThreatLevel ThreatLevelTimestamp CountryCode\n1.1.1.1 # 98 2025-01-03T11:00:00Z ?'
+ for (const mode of ['file','encoded','raw','corrupt']){
+ let activated: Snapshot|undefined
+ const result=await refresh(async (url,init)=>{
+ if(url===downloads.ipthreat){
+ const headers=new Headers({'Last-Modified':modified,'ETag':'unquoted-object-id'})
+ if(mode==='encoded')headers.set('Content-Encoding','gzip')
+ return new Response(mode==='file'?gzipSync(text):mode==='corrupt'?new Uint8Array([0x1f,0x8b]):text,{headers})
+ }
+ assert.equal(url,service)
+ if(init.method==='GET')return Response.json({index:{},attempts:attempts('ipthreat')})
+ const op=JSON.parse(String(init.body))
+ if(op.op==='activate')activated=op.snapshot
+ return ack()
+ },token)
+ const success=mode==='file'||mode==='encoded'
+ assert.equal(result.ipthreat,success?'activated':'failed')
+ assert.equal(activated?.modified,success?modified:undefined)
+ assert.equal(activated?.etag,undefined)
+ }
+})
+
 test('only approved empty Mirage files clear a prior list', async () => {
   const cleared: string[] = []
   const result = await refresh(async (url, init) => {

@@ -4,13 +4,15 @@ Snapshot taken on 2026-12-13 UTC. The [live catalog](https://osint.nulxlinux.com
 
 | Source | Indexed records | Last checked (UTC) | Snapshot status |
 | --- | ---: | --- | --- |
-| TweetFeed | 2,361 | 2026-12-13 02:43 | Current |
-| CERT Polska | 130,032 | 2026-12-13 02:43 | Current |
-| Feodo Tracker | 1 | 2026-12-13 02:43 | Stale |
-| SSLBL | 11,413 | 2026-12-13 02:11 | Current |
+| TweetFeed | 2,370 | 2026-12-13 03:31 | Current |
+| CERT Polska | 130,024 | 2026-12-13 03:31 | Current |
+| Feodo Tracker | 1 | 2026-12-13 03:31 | Stale |
+| SSLBL | 11,413 | 2026-12-13 03:16 | Current |
 | Infoblox Threat Intel | 24,095 | 2026-12-13 01:10 | Current |
-| CISA KEV | 1,826 | 2026-12-13 02:11 | Current |
+| CISA KEV | 1,826 | 2026-12-13 03:16 | Current |
 | IPtoASN | 579,453 | 2026-12-13 02:17 | Current |
+| IPinfo Lite | 1,659,005 | 2026-12-13 03:10 | Current |
+| Registry RDAP | 1,203 | 2026-12-13 03:11 | Current |
 | Research Organization Registry | 116,425 | 2026-12-13 02:42 | Current |
 | OffSeq Mirage · IPv4 | 3,805 | 2026-12-13 02:24 | Current |
 | OffSeq Mirage · URLs | 7 | 2026-12-13 02:24 | Current |

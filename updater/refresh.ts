@@ -11,6 +11,7 @@ import {
   shouldRefresh,
 } from "./format.ts";
 import { buildNetwork } from "./network.ts";
+import { fetchLite, registryIndex } from "./background.ts";
 import { buildRor } from "./ror.ts";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
@@ -109,9 +110,14 @@ function metadata(
   updated?: string,
 ) {
   const modified = res.headers.get("last-modified") || undefined;
-  const etag = res.headers.get("etag") || undefined;
+  let etag = res.headers.get("etag") || undefined;
   if (modified && !(Date.parse(modified) < time + 5 * minute)) throw Error("Invalid modification time");
-  if (etag && (etag.length > 256 || !/^(?:W\/)?"[\x21\x23-\x7e]*"$/.test(etag))) throw Error("Invalid ETag");
+  if (etag && (etag.length > 256 || !/^(?:W\/)?"[\x21\x23-\x7e]*"$/.test(etag))) {
+    // Some IPThreat archives supply a non-HTTP object identifier in this header.
+    // Never echo it. A valid modification date is required for these feeds.
+    if ((id !== "ipthreat" && id !== "phishing") || !modified) throw Error("Invalid ETag");
+    etag = undefined;
+  }
   const snapshot: Snapshot = {
     version,
     fetched: new Date(time).toISOString(),
@@ -129,6 +135,15 @@ function metadata(
   return snapshot;
 }
 
+async function communityArchive(res: Response) {
+  const bytes = await compressed(res);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b)
+    return decoder.decode(gunzipSync(bytes, { maxOutputLength: 24 * 1024 * 1024 }));
+  // Node fetch transparently decompresses HTTP Content-Encoding: gzip.
+  if (res.headers.get("content-encoding")?.toLowerCase() === "gzip") return decoder.decode(bytes);
+  throw Error("Expected compressed list");
+}
 async function compressed(res: Response, limit = 24 * 1024 * 1024) {
   if (!res.body) throw Error("Missing network database");
   let bytes = 0;
@@ -264,6 +279,15 @@ async function updateOne(
     return snapshot.version === previous ? "revalidated" : "activated";
   };
   if (id === "ror") return publish(await rorIndex(request, prev, time));
+  if (id === "lite") return publish(await fetchLite(request, prev, time));
+  if (id === "rdap") {
+    const listing = await request("https://data.iana.org/rdap/dns.json", {
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (listing.status !== 200) throw Error("RDAP directory unavailable");
+    return publish(registryIndex(await boundedText(listing, 1024 * 1024), prev, time));
+  }
   const url = id === "network" ? "https://iptoasn.com/data/ip2asn-combined.tsv.gz" : downloads[id];
   const res = await request(url, {
     headers,
@@ -288,9 +312,7 @@ async function updateOne(
       : build(
           id,
           id === "ipthreat" || id === "phishing"
-            ? new TextDecoder("utf-8", { fatal: true }).decode(
-                gunzipSync(await compressed(res), { maxOutputLength: 24 * 1024 * 1024 }),
-              )
+            ? await communityArchive(res)
             : await boundedText(res, 24 * 1024 * 1024),
           res,
           prev,
