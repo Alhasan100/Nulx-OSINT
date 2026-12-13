@@ -25,6 +25,16 @@ for (const name of [
   "SSLBL",
   "Infoblox Threat Intel",
   "CISA KEV",
+  "IPtoASN",
+  "OffSeq Mirage · IPv4",
+  "OffSeq Mirage · URLs",
+  "OffSeq Mirage · SHA-256",
+  "Aprensec",
+  "2Workly · IP",
+  "2Workly · Domains",
+  "2Workly · Hashes",
+  "IPThreat",
+  "IPThreat Phishing",
 ]) {
   const row = sources.find((item) => item.name === name);
   if (!row || !Number.isSafeInteger(row.count) || row.count < 0) throw Error("Incomplete catalog");

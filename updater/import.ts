@@ -1,8 +1,15 @@
+import { additionalDownloads, prepareAdditional } from './additional.ts'
 import { createHash } from 'node:crypto'
 import { parse } from './normalize.ts'
-import { type Feed, type Query, type Row, type Shard, groupKey, shardId } from './format.ts'
+import { type StandardFeed, type Query, type Row, type Shard, groupKey, shardId } from './format.ts'
 
-export const downloads: Record<Feed, string> = {
+export const downloads: Record<StandardFeed, string> = {
+  ...additionalDownloads,
+  ipthreat: 'https://lists.ipthreat.net/file/ipthreat-lists/threat/threat-90.txt.gz',
+  phishing: 'https://lists.ipthreat.net/file/ipthreat-lists/phishing/phishing-threat-0.txt.gz',
+  mirageip: 'https://feeds.offseq.com/mirage-feed/latest/ipv4-7d.txt',
+  mirageurl: 'https://feeds.offseq.com/mirage-feed/latest/urls-7d.txt',
+  miragehash: 'https://feeds.offseq.com/mirage-feed/latest/hashes-sha256-30d.txt',
   tweet: 'https://api.tweetfeed.live/v1/week',
   cert: 'https://hole.cert.pl/domains/v2/domains.txt',
   feodo: 'https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.json',
@@ -57,7 +64,7 @@ function json(body: string) {
   }
 }
 
-export function prepare(id: Feed, body: string, now: number) {
+export function prepare(id: StandardFeed, body: string, now: number) {
   const shards = new Map<string, Shard>()
   const kinds = new Set<string>()
   const samples = new Map<string, Query>()
@@ -99,7 +106,85 @@ export function prepare(id: Feed, body: string, now: number) {
     } else insert(parsed, row)
   }
   const lines = () => body.trim().split(/\r?\n/)
-  if (id === 'cert') {
+  if (id === 'ipthreat' || id === 'phishing') {
+    const records = lines()
+    const header =
+      id === 'ipthreat'
+        ? '# Format: IP # ThreatLevel ThreatLevelTimestamp CountryCode'
+        : '# Format: Url # Id Count ThreatLevel CreatedAt UpdatedAt'
+    assert(records.shift() === header && records.length <= 300000, 'Invalid IPThreat list')
+    for (const line of records) {
+      const position = line.lastIndexOf(' # ')
+      assert(
+        position > 0 && position <= 8192 && position === line.indexOf(' # '),
+        'Invalid IPThreat separator',
+      )
+      const value = line.slice(0, position)
+      const fields = line.slice(position + 3).split(/\s+/)
+      const level = fields[id === 'phishing' ? 2 : 0]
+      assert(/^\d{1,3}$/.test(level) && Number(level) <= 100, 'Invalid community level')
+      const label = 'Community threat level ' + Number(level) + '/100'
+      if (id === 'ipthreat') {
+        assert(
+          fields.length === 3 && Number(level) >= 90 && /^(?:[a-z]{2}|[?-])$/i.test(fields[2]),
+          'Invalid community IP record',
+        )
+        // The supplier can emit future level timestamps. Validate their
+        // shape, but never treat these as observation or update times.
+        assert(
+          /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(fields[1]) && Number.isFinite(Date.parse(fields[1])),
+          'Invalid community level timestamp',
+        )
+        if (value.includes('-') || value.includes('/')) {
+          excluded++
+          continue
+        }
+        add('ip', value, { category: label })
+      } else {
+        assert(
+          fields.length === 5 &&
+            /^\d+$/.test(fields[0]) &&
+            /^\d+$/.test(fields[1]) &&
+            /^https?:\/\//i.test(value),
+          'Invalid community URL record',
+        )
+        const reports = Number(fields[1])
+        assert(Number.isSafeInteger(reports) && reports > 0 && reports <= 10_000_000, 'Invalid report count')
+        const created = stamp(fields[3], now)
+        const updatedAt = stamp(fields[4], now)
+        assert(
+          Date.parse(created) <= Date.parse(updatedAt) && Date.parse(updatedAt) <= now,
+          'Invalid report chronology',
+        )
+        add('url', value, {
+          observed: updatedAt,
+          category: 'Report updated · ' + updatedAt + ' · ' + label,
+          reports,
+        })
+      }
+    }
+  } else if (id === 'aprensec' || id === 'workip' || id === 'workdomain' || id === 'workhash') {
+    updated = prepareAdditional(id, body, now, add)
+  } else if (id === 'mirageip' || id === 'mirageurl' || id === 'miragehash') {
+    // The publisher explicitly defines a zero-byte file as an empty list.
+    // A blank line, error page or unparseable file cannot withdraw records.
+    if (body.length === 0 && id !== 'mirageip') return { shards, updated, count, excluded, samples }
+    const records = body.replace(/\r?\n$/, '').split(/\r?\n/)
+    assert(records.length <= 300000, 'Oversized Mirage list')
+    for (const value of records) {
+      assert(value.length > 0 && !/\s/.test(value), 'Invalid Mirage delimiter')
+      if (id === 'mirageip') {
+        assert(/^(?:\d{1,3}\.){3}\d{1,3}$/.test(value), 'Expected a single IPv4 address')
+        add('ip', value, 1)
+      } else if (id === 'miragehash') {
+        assert(/^[a-f\d]{64}$/i.test(value), 'Expected a SHA-256 digest')
+        add('hash', value, 1)
+      } else {
+        assert(/^https?:\/\/[^/]/i.test(value), 'Expected an HTTP or HTTPS URL')
+        add('url', value, 1)
+      }
+    }
+  } else if (id === 'cert') {
     const domains = lines()
     assert(domains.length >= 1000 && domains.length <= 400000, 'Unexpected Warning List size')
     for (const domain of domains) {
@@ -162,6 +247,9 @@ export function prepare(id: Feed, body: string, now: number) {
     assert(count === catalog.count, 'Duplicate or malformed CVE')
   }
   assert(count > 0 || (id === 'feodo' && excluded === 0), 'No usable rows')
-  assert(excluded <= (id === 'tweet' ? count : count / 10), 'Too many out-of-scope rows')
+  assert(
+    excluded <= (id === 'tweet' || id === 'mirageurl' || id === 'phishing' ? count : count / 10),
+    'Too many out-of-scope rows',
+  )
   return { shards, updated, count, excluded, samples }
 }

@@ -6,7 +6,7 @@ permissions:
   contents: write
 jobs:
   publish:
-    if: github.repository_id == '1494523363' && github.ref == 'refs/heads/main'
+    if: github.repository == 'Alhasan100/Nulx-OSINT' && github.repository_id == '1494523363' && github.ref == 'refs/heads/main' && !github.event.repository.fork && !github.event.repository.private && github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

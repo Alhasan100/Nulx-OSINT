@@ -32,7 +32,9 @@ export async function checkPublishedIndex() {
     if (payload.counted !== false || payload.outcomes?.length !== items.length)
       throw Error("Unexpected response");
     console.log("Signed index check", path, Date.now() - start, "ms");
-    return payload.outcomes as { evidence: { source: string; status: string; scope: string }[] }[];
+    return payload.outcomes as {
+      evidence: { source: string; status: string; scope: string; network?: { asn: string } }[];
+    }[];
   }
   const [kev] = await post([{ kind: "cve", value: "CVE-2021-44228" }]);
   if (!kev.evidence.some((e) => e.source === "CISA KEV" && e.scope === "Exact" && e.status === "match"))
@@ -52,5 +54,39 @@ export async function checkPublishedIndex() {
     others.some((x) => !x.evidence.some((e) => e.scope === "Exact" && ["match", "miss"].includes(e.status)))
   )
     throw Error("Missing current coverage");
+  const expected = [
+    [
+      "TweetFeed",
+      "Feodo Tracker",
+      "Infoblox Threat Intel",
+      "IPtoASN",
+      "OffSeq Mirage · IPv4",
+      "2Workly · IP",
+      "IPThreat",
+    ],
+    ...Array.from({ length: 2 }, () => [
+      "TweetFeed",
+      "CERT Polska",
+      "Infoblox Threat Intel",
+      "2Workly · Domains",
+      "OffSeq Mirage · URLs",
+      "IPThreat Phishing",
+    ]),
+    ["TweetFeed", "Aprensec", "2Workly · Hashes", "OffSeq Mirage · SHA-256"],
+  ];
+  for (const [i, outcome] of others.entries()) {
+    if (
+      !expected[i].every((name) =>
+        outcome.evidence.some((e) => e.source === name && e.status !== "unavailable"),
+      )
+    )
+      throw Error("Incomplete source checks");
+  }
+  if (!others[0].evidence.some((e) => e.scope === "Network" && e.network?.asn))
+    throw Error("Network context missing");
+  console.log(
+    "Verified feed checks for IPv4, domain, URL and SHA-256:",
+    others.map((o) => new Set(o.evidence.map((e) => e.source)).size).join(", "),
+  );
   console.log("Current checks available for IP, domain, URL and SHA-256. Exact KEV match confirmed.");
 }

@@ -1,6 +1,14 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { feeds, type Feed, type Index, type Snapshot } from '../updater/format.ts'
+import { gzipSync } from 'node:zlib'
+import {
+  feeds,
+  type Feed,
+  type Index,
+  type Snapshot,
+  shouldRefresh,
+  allowsLargeDrop,
+} from '../updater/format.ts'
 import { downloads, prepare, sha } from '../updater/import.ts'
 import { parse } from '../updater/normalize.ts'
 import { identity, refresh, type Requester } from '../updater/refresh.ts'
@@ -25,6 +33,89 @@ function attempts(...enabled: Feed[]) {
 }
 const token = async () => 'mock-only'
 const ack = () => Response.json({ ok: true })
+
+test('hourly community feeds keep compressed IP and phishing imports separate', async () => {
+  const ipHeader = '# Format: IP # ThreatLevel ThreatLevelTimestamp CountryCode\n'
+  const urlHeader = '# Format: Url # Id Count ThreatLevel CreatedAt UpdatedAt\n'
+  const ip = '1.1.1.1'
+  const host = 'unit-normalization-fixture.org'
+  const ipLine = ip + ' # 98 2099-01-03T11:00:00Z ?'
+  const urlLine = 'https://' + host + '/a,b # 21 5 0 2025-01-01T10:00:00Z 2025-01-02T10:00:00Z'
+  const checked = new Set<string>()
+  const result = await refresh(async (url, init) => {
+    if (url === downloads.ipthreat || url === downloads.phishing) {
+      assert.equal(new Headers(init.headers).has('Authorization'), false)
+      const file = url === downloads.ipthreat ? ipHeader + ipLine : urlHeader + urlLine
+      return new Response(gzipSync(file), { headers: { 'Last-Modified': new Date().toUTCString() } })
+    }
+    assert.equal(url, service)
+    if (init.method === 'GET') return Response.json({ index: {}, attempts: attempts('ipthreat', 'phishing') })
+    const op = JSON.parse(String(init.body))
+    if (op.op === 'put') {
+      assert.equal(op.body.includes(ip) || op.body.includes(host), false)
+      const rows = Object.values(JSON.parse(op.body)) as { reports?: number; category: string }[]
+      if (op.id === 'ipthreat') {
+        assert.ok(!op.body.includes('2099'))
+        assert.match(rows[0].category, /98\/100/)
+      } else {
+        assert.equal(op.id, 'phishing')
+        assert.equal(rows[0].reports, 5)
+        assert.match(rows[0].category, /Report updated/)
+      }
+      checked.add(op.id)
+    }
+    return ack()
+  }, token)
+  assert.equal(checked.size, 2)
+  assert.equal(result.ipthreat, 'activated')
+  assert.equal(result.phishing, 'activated')
+  assert.throws(() => prepare('phishing', urlHeader + urlLine.replace(' 5 0 ', ' -3 0 '), Date.now()))
+  assert.throws(() => prepare('ipthreat', ipHeader + ipLine.replace(' 98 ', ' 101 '), Date.now()))
+})
+
+test('only approved empty Mirage files clear a prior list', async () => {
+  const cleared: string[] = []
+  const result = await refresh(async (url, init) => {
+    if ([downloads.mirageip, downloads.miragehash, downloads.mirageurl].includes(url)) return new Response('')
+    assert.equal(url, service)
+    if (init.method === 'GET')
+      return Response.json({
+        index: { mirageip: before, miragehash: before, mirageurl: before },
+        attempts: attempts('mirageip', 'mirageurl', 'miragehash'),
+      })
+    const op = JSON.parse(String(init.body))
+    if (op.op === 'activate') {
+      assert.equal(op.snapshot.count, 0)
+      assert.deepEqual(op.snapshot.shards, {})
+      assert.equal(op.previous, before.version)
+      cleared.push(op.id)
+    }
+    return ack()
+  }, token)
+  assert.equal(result.mirageip, 'failed')
+  assert.deepEqual(cleared.sort(), ['miragehash', 'mirageurl'])
+})
+
+test('Mirage uses exact IPv4, SHA-256 and normalized URLs with no estimated timestamps', () => {
+  const now = Date.now()
+  assert.equal(shouldRefresh('ssl', Date.parse('2027-02-02T00:00:00Z')), false)
+  assert.equal(allowsLargeDrop('mirageip'), false)
+  assert.equal(allowsLargeDrop('mirageurl'), true)
+  assert.equal(parse('a'.repeat(40), 'hash').kind, 'hash')
+  assert.throws(() => prepare('mirageip', '2001:db8::1', now))
+  assert.throws(() => prepare('miragehash', 'a'.repeat(40), now))
+  assert.throws(() => prepare('mirageurl', '<html>', now))
+  assert.throws(() => prepare('mirageurl', '\n', now))
+  const digest = 'a'.repeat(64)
+  const hashes = prepare('miragehash', digest + '\n' + digest.toUpperCase() + '\n', now)
+  assert.equal(hashes.count, 1)
+  assert.equal(Object.values([...hashes.shards.values()][0])[0], 1)
+  // This is a purely local normalization fixture, with no request URLs used by the mock.
+  const urls = prepare('mirageurl', 'https://unit-normalization-fixture.org/A?a=1#x\n', now)
+  assert.equal(urls.count, 1)
+  assert.equal(urls.samples.get('url')?.value, sha('https://unit-normalization-fixture.org/A?a=1#x'))
+  assert.equal(urls.updated, undefined)
+})
 
 test('runner identity requests the publisher audience without following redirects', async () => {
   const mock: Requester = async (url, init) => {

@@ -1,4 +1,18 @@
-import { feeds, intervals, type Index, type Feed, type Snapshot, groupKey, shardId } from "./format.ts";
+import {
+  feeds,
+  intervals,
+  type Index,
+  type Feed,
+  type StandardFeed,
+  type Snapshot,
+  groupKey,
+  shardId,
+  allowsLargeDrop,
+  shouldRefresh,
+} from "./format.ts";
+import { buildNetwork } from "./network.ts";
+import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { downloads, prepare, sha } from "./import.ts";
 
 const endpoint = "https://osint.nulxlinux.com/api/feeds";
@@ -9,7 +23,7 @@ type Job = { index: Index; attempts: Partial<Record<Feed, number>> };
 type Operation =
   | { op: "reserve"; id: Feed }
   | { op: "backoff"; id: Feed; until: number }
-  | { op: "put"; hash: string; body: string }
+  | { op: "put"; id: Feed; hash: string; body: string }
   | { op: "activate"; id: Feed; snapshot: Snapshot; previous: string | null };
 
 async function boundedText(response: Response, limit: number) {
@@ -83,14 +97,22 @@ function client(request: Requester, token: () => Promise<string>) {
   };
 }
 
-function build(id: Feed, body: string, res: Response, prev: Snapshot | undefined, time: number) {
-  const { shards, updated, count, excluded, samples } = prepare(id, body, time);
+function metadata(
+  id: Feed,
+  res: Response,
+  prev: Snapshot | undefined,
+  time: number,
+  version: string,
+  count: number,
+  excluded: number,
+  updated?: string,
+) {
   const modified = res.headers.get("last-modified") || undefined;
   const etag = res.headers.get("etag") || undefined;
   if (modified && !(Date.parse(modified) < time + 5 * minute)) throw Error("Invalid modification time");
   if (etag && (etag.length > 256 || !/^(?:W\/)?"[\x21\x23-\x7e]*"$/.test(etag))) throw Error("Invalid ETag");
   const snapshot: Snapshot = {
-    version: sha(body),
+    version,
     fetched: new Date(time).toISOString(),
     count,
     excluded,
@@ -102,7 +124,35 @@ function build(id: Feed, body: string, res: Response, prev: Snapshot | undefined
   };
   if (prev?.updated && snapshot.updated && Date.parse(snapshot.updated) < Date.parse(prev.updated))
     throw Error("List date moved backward");
-  if (prev && id !== "feodo" && count < prev.count * 0.6) throw Error("Unexpected count drop");
+  if (prev && !allowsLargeDrop(id) && count < prev.count * 0.6) throw Error("Unexpected count drop");
+  return snapshot;
+}
+
+async function compressed(res: Response) {
+  const limit = 24 * 1024 * 1024;
+  if (!res.body) throw Error("Missing network database");
+  let bytes = 0;
+  const parts: Uint8Array[] = [];
+  for await (const chunk of res.body) {
+    bytes += chunk.byteLength;
+    if (bytes > limit) throw Error("Oversized network database");
+    parts.push(chunk);
+  }
+  return Buffer.concat(parts);
+}
+async function networkIndex(res: Response, prev: Snapshot | undefined, time: number) {
+  const gzip = await compressed(res);
+  const { count, excluded, shards, uploads } = buildNetwork(gzip);
+  const version = createHash("sha256").update(gzip).digest("hex");
+  const snapshot = metadata("network", res, prev, time, version, count, excluded);
+  snapshot.shards = shards;
+  if (count < 300000 || JSON.stringify(snapshot).length > 42000) throw Error("Network index incomplete");
+  return { snapshot, uploads };
+}
+
+function build(id: StandardFeed, body: string, res: Response, prev: Snapshot | undefined, time: number) {
+  const { shards, updated, count, excluded, samples } = prepare(id, body, time);
+  const snapshot = metadata(id, res, prev, time, sha(body), count, excluded, updated);
   const uploads = new Map<string, string>();
   for (const [prefix, values] of shards) {
     const encoded = JSON.stringify(values);
@@ -126,6 +176,7 @@ async function updateOne(
   request: Requester,
   api: ReturnType<typeof client>,
 ) {
+  if (!shouldRefresh(id, Date.now())) return "retired";
   const prev = state.index[id];
   const notBefore = state.attempts[id] ?? 0;
   const last = prev ? Date.parse(prev.fetched) : 0;
@@ -136,7 +187,8 @@ async function updateOne(
   const headers = new Headers();
   if (prev?.etag) headers.set("If-None-Match", prev.etag);
   else if (prev?.modified) headers.set("If-Modified-Since", prev.modified);
-  const res = await request(downloads[id], {
+  const url = id === "network" ? "https://iptoasn.com/data/ip2asn-combined.tsv.gz" : downloads[id];
+  const res = await request(url, {
     headers,
     redirect: "error",
     signal: AbortSignal.timeout(30000),
@@ -154,14 +206,26 @@ async function updateOne(
   }
   if (res.status !== 200 || res.headers.get("x-result-truncated") === "true")
     throw Error("Incomplete response");
-  const body = await boundedText(res, 24 * 1024 * 1024);
-  const { snapshot, uploads } = build(id, body, res, prev, time);
+  const { snapshot, uploads } =
+    id === "network"
+      ? await networkIndex(res, prev, time)
+      : build(
+          id,
+          id === "ipthreat" || id === "phishing"
+            ? new TextDecoder("utf-8", { fatal: true }).decode(
+                gunzipSync(await compressed(res), { maxOutputLength: 24 * 1024 * 1024 }),
+              )
+            : await boundedText(res, 24 * 1024 * 1024),
+          res,
+          prev,
+          time,
+        );
   const changed = [...uploads].filter(([hash]) => !known.has(hash));
   // Wait for every in-flight operation before starting another batch or feed.
   for (let i = 0; i < changed.length; i += 5) {
     const responses = await Promise.allSettled(
       changed.slice(i, i + 5).map(async ([hash, body]) => {
-        await api({ op: "put", hash, body });
+        await api({ op: "put", id, hash, body });
         known.add(hash);
       }),
     );

@@ -146,7 +146,7 @@ export function parse(input: string, kind: string): Indicator {
   if (kind === 'cve' && /^CVE-(?:1999|[2-9]\d{3})-\d{4,19}$/i.test(value))
     return { kind, value: value.toUpperCase() }
   if (kind === 'certificate' && /^[a-f\d]{40}$/i.test(value)) return { kind, value: value.toLowerCase() }
-  if (kind === 'hash' && /^(?:[a-f\d]{32}|[a-f\d]{64})$/i.test(value))
+  if (kind === 'hash' && /^(?:[a-f\d]{32}|[a-f\d]{40}|[a-f\d]{64})$/i.test(value))
     return { kind, value: value.toLowerCase() }
   if (kind === 'url') {
     const restored = value
