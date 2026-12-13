@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '3,8,13,18,23,28,33,38,43,48,53,58 * * * *'
   workflow_dispatch:
+    inputs:
+      verify_direct:
+        description: Check direct providers using public examples
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +21,7 @@ jobs:
   refresh:
     if: github.repository == 'Alhasan100/Nulx-OSINT' && github.repository_id == '1494523363' && github.ref == 'refs/heads/main' && !github.event.repository.fork && !github.event.repository.private && github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -28,3 +33,5 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm run refresh
+        env:
+          VERIFY_DIRECT: ${{ inputs.verify_direct }}

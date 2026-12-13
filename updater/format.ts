@@ -20,9 +20,11 @@ export const intervals = {
   phishing: 60,
   rdap: 1440,
   lite: 360,
+  cve: 60,
+  nvd: 1440,
 } as const
 export type Feed = keyof typeof intervals
-export type StandardFeed = Exclude<Feed, 'network' | 'ror' | 'lite' | 'rdap'>
+export type StandardFeed = Exclude<Feed, 'network' | 'ror' | 'lite' | 'rdap' | 'cve' | 'nvd'>
 export const feeds = Object.keys(intervals) as Feed[]
 export function shouldRefresh(id: Feed, now: number) {
   return id !== 'ssl' || now < Date.UTC(2027, 1, 2)

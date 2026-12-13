@@ -10,6 +10,8 @@ import {
   allowsLargeDrop,
   shouldRefresh,
 } from "./format.ts";
+import { fetchNvd } from "./nvd.ts";
+import { fetchCve } from "./cve.ts";
 import { buildNetwork } from "./network.ts";
 import { fetchLite, registryIndex } from "./background.ts";
 import { buildRor } from "./ror.ts";
@@ -261,8 +263,8 @@ async function updateOne(
   if (!(await api({ op: "reserve", id }))) return "deferred";
   const time = Date.now();
   const headers = new Headers();
-  if (prev?.etag) headers.set("If-None-Match", prev.etag);
-  else if (prev?.modified) headers.set("If-Modified-Since", prev.modified);
+  if (id !== "cve" && id !== "nvd" && prev?.etag) headers.set("If-None-Match", prev.etag);
+  else if (id !== "cve" && id !== "nvd" && prev?.modified) headers.set("If-Modified-Since", prev.modified);
   const previous = prev?.version ?? null;
   const publish = async ({ uploads, snapshot }: { uploads: Map<string, string>; snapshot: Snapshot }) => {
     const changed = [...uploads].filter(([hash]) => !known.has(hash));
@@ -278,6 +280,8 @@ async function updateOne(
     await api({ op: "activate", id, snapshot, previous });
     return snapshot.version === previous ? "revalidated" : "activated";
   };
+  if (id === "nvd") return publish(await fetchNvd(request, prev, time));
+  if (id === "cve") return publish(await fetchCve(request, prev, time));
   if (id === "ror") return publish(await rorIndex(request, prev, time));
   if (id === "lite") return publish(await fetchLite(request, prev, time));
   if (id === "rdap") {

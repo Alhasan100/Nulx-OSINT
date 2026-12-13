@@ -10,12 +10,19 @@ OSINT Search helps analysts check an indicator from an alert against existing pu
 
 Paste a public IP address, domain, HTTP or HTTPS URL, file digest, certificate fingerprint or exact CVE ID. Check the detected type and press Enter. Use Ctrl+K or Cmd+K to return to the search field.
 
+- **Live + index** is the default for single searches in the main field. The form names the recipients before submission. For a URL, direct providers receive only its registrable domain or literal IP. Providers may log queries. Local file checks, batch review and Decoder selections never trigger direct calls.
 - **Platform index only** sends the selected indicator to this site. A URL is represented by its digest, hostname and registrable domain where available. A digest can still be sensitive.
 - **Local only** keeps the check in the browser. Use it for internal values, confidential data and local parsing. Files and email headers stay on the device.
 - **Analyze multiple** extracts candidates locally. Review the selection before comparing.
 - **Decoder** supports Base64 and Base64url, Base32, hex, binary, URL and form encoding, HTML entities, Unicode and JSON escapes, MIME, Quoted-Printable and domain names. Each layer requires a separate action. The loaded decoder works offline.
 
 ![Two-step decoding example](images/decoder.png)
+
+## Analyst guides
+
+[IP address abuse check](https://osint.nulxlinux.com/ip-address-check) · [Phishing URL check](https://osint.nulxlinux.com/url-check) · [Domain reputation](https://osint.nulxlinux.com/domain-lookup) · [File hash lookup](https://osint.nulxlinux.com/file-hash-lookup) · [CVE and patch guidance](https://osint.nulxlinux.com/cve-lookup)
+
+Cloudflare Turnstile checks the browser on entry to Search and Decoder. A security cookie lasts 30 minutes. There is no user login. The [privacy page](https://osint.nulxlinux.com/privacy) explains what is shared.
 
 ## Reading the evidence
 
@@ -35,6 +42,12 @@ The public statistics count accepted lookups. They do not publish search terms, 
 
 **Abuse reports** summarizes the available categories and times. TweetFeed post counts require a distinct post identifier and refer only to the exact indicator in the seven-day snapshot. The chart uses up to 30 dated posts. It does not expose authors or reproduce comments. A submission count does not establish how many people reported an indicator.
 
+## Live providers
+
+The service can request network context from IP Trust Check, organization records from ROR, published records from the CVE Program and known-file context from CIRCL hashlookup. Existing abuse.ch records can be checked with URLhaus, ThreatFox, MalwareBazaar and YARAify. The first three are display-only and are omitted from exports, which recalculate their own verdict. No files are submitted or retrieved. An AbuseIPDB link opens separately at the analyst's request.
+
+A CVE report distinguishes published and rejected records, CVSS severity, known exploitation status and vendor update guidance. Confirm the affected build with the vendor. A published proof-of-concept status describes a report and includes no exploit code.
+
 ## Open feed updater
 
 This repository contains the public guide and the scheduled updater. The web application and its operational configuration are maintained separately. The updater has no access to analyst searches, reports or account credentials.
@@ -47,6 +60,8 @@ The [workflow](.github/workflows/refresh.yml) is scheduled every five minutes an
 | [CERT Polska](https://cert.pl/en/warning-list/) | Active phishing domains focused on Poland. Subdomains inherit a listing. Warning List usage policy. |
 | [Feodo Tracker](https://feodotracker.abuse.ch/blocklist/) and [SSLBL](https://sslbl.abuse.ch/) | Recommended botnet IP list and SHA-1 certificate fingerprints. [abuse.ch terms](https://abuse.ch/terms-of-use/), section 3.4. Old snapshots are historical. |
 | [Infoblox Threat Intel](https://github.com/infobloxopen/threat-intelligence/tree/main/indicators) | Campaign indicators by Infoblox under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Selected fields are normalized, deduplicated and partitioned by digest. |
+| [CVE Program](https://github.com/CVEProject/cvelistV5) | Publication records, affected versions and vendor advisories. [MITRE terms](https://www.cve.org/Legal/TermsOfUse). Hourly checks. |
+| [NIST NVD](https://nvd.nist.gov/vuln/data-feeds) | CVSS metrics and weakness identifiers. Daily checks. NIST does not endorse this service. |
 | [CISA KEV](https://github.com/cisagov/kev-data) | Exact CVE catalog entries, dates and recommended actions. CC0. |
 | [IPinfo Lite](https://ipinfo.io/lite) | Estimated IP country, network and ASN via the [NetworkCats daily mirror](https://github.com/NetworkCats/IPinfoLite-Download). Normalized and compressed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). |
 | [IANA RDAP directory](https://www.iana.org/assignments/rdap-dns/) | HTTPS service hostname for each listed suffix. Individual registrations are never requested. |

@@ -15,7 +15,7 @@ export const downloads: Record<StandardFeed, string> = {
   feodo: 'https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.json',
   ssl: 'https://sslbl.abuse.ch/blacklist/sslblacklist.csv',
   infoblox: 'https://raw.githubusercontent.com/infobloxopen/threat-intelligence/main/indicators/combined.csv',
-  kev: 'https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json',
+  kev: 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json',
 }
 
 export function sha(value: string) {

@@ -25,6 +25,8 @@ for (const name of [
   "SSLBL",
   "Infoblox Threat Intel",
   "CISA KEV",
+  "CVE Program",
+  "NIST NVD",
   "IPtoASN",
   "IPinfo Lite",
   "Registry RDAP",
