@@ -27,7 +27,7 @@ The public statistics count accepted lookups. They do not publish search terms, 
 
 This repository contains the public guide and the scheduled updater. The web application and its operational configuration are maintained separately. The updater has no access to analyst searches, reports or account credentials.
 
-The [workflow](.github/workflows/refresh.yml) checks which feeds are due. Each source has its own minimum interval. GitHub may delay runs. A missed or invalid update leaves the last accepted snapshot in place. The site marks old data and excludes it from current verdicts. The [live source list](https://osint.nulxlinux.com/sources) shows the last successful retrieval and coverage for each feed.
+The [workflow](.github/workflows/refresh.yml) is scheduled every five minutes and checks which feeds are due. Signed checks confirm catalog coverage after each run and are excluded from public search statistics. A separate [monthly inventory](COVERAGE.md) summarizes published source counts and retrieval dates. Each source has its own minimum interval. GitHub may delay runs. A missed or invalid update leaves the last accepted snapshot in place. The site marks old data and excludes it from current verdicts. The [live source list](https://osint.nulxlinux.com/sources) shows the last successful retrieval and coverage for each feed.
 
 | Source | Coverage and reuse |
 | --- | --- |

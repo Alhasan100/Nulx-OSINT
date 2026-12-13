@@ -1,0 +1,23 @@
+name: Monthly source coverage
+on:
+  schedule:
+    - cron: '17 6 1 * *'
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository_id == '1494523363' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - run: node updater/coverage.mjs
+      - name: Record the public source snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- COVERAGE.md
+          if ! git diff --cached --quiet -- COVERAGE.md; then
+            git commit -m "Update the monthly public source inventory" -- COVERAGE.md
+            git push origin HEAD:main
+          fi
