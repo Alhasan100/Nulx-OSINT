@@ -1,0 +1,177 @@
+import { feeds, intervals, type Index, type Feed, type Snapshot, groupKey, shardId } from './format.ts'
+import { downloads, prepare, sha } from './import.ts'
+
+const endpoint = 'https://osint.nulxlinux.com/api/feeds'
+const audience = 'https://osint.nulxlinux.com/feeds'
+const minute = 60_000
+export type Requester = (url: string, init: RequestInit) => Promise<Response>
+type Job = { index: Index; attempts: Partial<Record<Feed, number>> }
+type Operation =
+  | { op: 'reserve'; id: Feed }
+  | { op: 'put'; hash: string; body: string }
+  | { op: 'activate'; id: Feed; snapshot: Snapshot; previous: string | null }
+
+async function boundedText(response: Response, limit: number) {
+  if (!response.body) throw Error('Missing response')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let bytes = 0,
+    text = ''
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    bytes += value.byteLength
+    if (bytes > limit) {
+      await reader.cancel()
+      throw Error('Response exceeds limit')
+    }
+    text += decoder.decode(value, { stream: true })
+  }
+  return text + decoder.decode()
+}
+
+export async function identity(request: Requester, env: NodeJS.ProcessEnv) {
+  const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL ?? '')
+  const credential = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN
+  if (
+    !credential ||
+    url.protocol !== 'https:' ||
+    !url.hostname.endsWith('.actions.githubusercontent.com') ||
+    url.username ||
+    url.password ||
+    url.port
+  )
+    throw Error('Runner identity unavailable')
+  url.searchParams.set('audience', audience)
+  const result = await request(url.href, {
+    headers: { Authorization: 'Bearer ' + credential },
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!result.ok) throw Error('Identity request failed')
+  const { value } = JSON.parse(await boundedText(result, 32768))
+  if (typeof value !== 'string' || !/^[-\w]+\.[-\w]+\.[-\w]+$/.test(value))
+    throw Error('Invalid runner identity')
+  return value
+}
+
+function client(request: Requester, token: () => Promise<string>) {
+  // Only authenticated calls to the fixed publisher get an identity token.
+  // Keep the short-lived token in memory for this invocation only.
+  let expires = 0,
+    pending: Promise<string>
+  return async (op?: Operation) => {
+    if (Date.now() >= expires) {
+      expires = Date.now() + 3 * minute
+      pending = token()
+    }
+    const headers = new Headers({ Authorization: 'Bearer ' + (await pending) })
+    if (op) headers.set('Content-Type', 'application/json')
+    const result = await request(endpoint, {
+      method: op ? 'POST' : 'GET',
+      headers,
+      body: op ? JSON.stringify(op) : undefined,
+      redirect: 'error',
+      signal: AbortSignal.timeout(30000),
+    })
+    if (op?.op === 'reserve' && result.status === 429) return false
+    if (!result.ok) throw Error('Publisher request failed')
+    const response = JSON.parse(await boundedText(result, op ? 65536 : 524288))
+    if (op && response?.ok !== true) throw Error('Publisher did not confirm')
+    return op ? true : response
+  }
+}
+
+function build(id: Feed, body: string, res: Response, prev: Snapshot | undefined, time: number) {
+  const { shards, updated, count, excluded, samples } = prepare(id, body, time)
+  const modified = res.headers.get('last-modified') || undefined
+  const etag = res.headers.get('etag') || undefined
+  if (modified && !(Date.parse(modified) < time + 5 * minute)) throw Error('Invalid modification time')
+  if (etag && (etag.length > 256 || !/^(?:W\/)?"[\x21\x23-\x7e]*"$/.test(etag))) throw Error('Invalid ETag')
+  const snapshot: Snapshot = {
+    version: sha(body),
+    fetched: new Date(time).toISOString(),
+    count,
+    excluded,
+    groupedPages: true,
+    updated: updated ?? (modified && id !== 'tweet' ? new Date(modified).toISOString() : undefined),
+    modified,
+    etag,
+    shards: {},
+  }
+  if (prev?.updated && snapshot.updated && Date.parse(snapshot.updated) < Date.parse(prev.updated))
+    throw Error('List date moved backward')
+  if (prev && id !== 'feodo' && count < prev.count * 0.6) throw Error('Unexpected count drop')
+  const uploads = new Map<string, string>()
+  for (const [prefix, values] of shards) {
+    const encoded = JSON.stringify(values)
+    if (Buffer.byteLength(encoded) > 1024 * 1024) throw Error('Oversize partition')
+    const hash = sha(encoded)
+    snapshot.shards[prefix] = hash
+    uploads.set(hash, encoded)
+  }
+  for (const sample of samples.values()) {
+    const partition = shardId(id, sha(groupKey(sample)))
+    const data = uploads.get(snapshot.shards[partition])
+    if (!data || !JSON.parse(data)[sha(sample.kind + '\0' + sample.value)]) throw Error('Read-back failed')
+  }
+  return { snapshot, uploads }
+}
+
+async function updateOne(
+  id: Feed,
+  state: Job,
+  known: Set<string>,
+  request: Requester,
+  api: ReturnType<typeof client>,
+) {
+  const prev = state.index[id]
+  const notBefore = state.attempts[id] ?? 0
+  const last = prev ? Date.parse(prev.fetched) : 0
+  if (!Number.isSafeInteger(notBefore) || !Number.isFinite(last)) throw Error('Invalid prior time')
+  if (Date.now() < Math.max(notBefore, last + intervals[id] * minute)) return 'deferred'
+  if (!(await api({ op: 'reserve', id }))) return 'deferred'
+  const time = Date.now()
+  const headers = new Headers()
+  if (prev?.etag) headers.set('If-None-Match', prev.etag)
+  else if (prev?.modified) headers.set('If-Modified-Since', prev.modified)
+  const res = await request(downloads[id], { headers, redirect: 'error', signal: AbortSignal.timeout(30000) })
+  const previous = prev?.version ?? null
+  if (res.status === 304 && prev && (prev.etag || prev.modified)) {
+    await api({ op: 'activate', id, previous, snapshot: { ...prev, fetched: new Date(time).toISOString() } })
+    return 'revalidated'
+  }
+  if (res.status !== 200 || res.headers.get('x-result-truncated') === 'true')
+    throw Error('Incomplete response')
+  const body = await boundedText(res, 24 * 1024 * 1024)
+  const { snapshot, uploads } = build(id, body, res, prev, time)
+  const changed = [...uploads].filter(([hash]) => !known.has(hash))
+  // Wait for every in-flight operation before starting another batch or feed.
+  for (let i = 0; i < changed.length; i += 5) {
+    const responses = await Promise.allSettled(
+      changed.slice(i, i + 5).map(async ([hash, body]) => {
+        await api({ op: 'put', hash, body })
+        known.add(hash)
+      }),
+    )
+    if (responses.some((result) => result.status === 'rejected')) throw Error('Partition upload failed')
+  }
+  await api({ op: 'activate', id, snapshot, previous })
+  return 'activated'
+}
+
+export async function refresh(request: Requester, token: () => Promise<string>) {
+  const api = client(request, token)
+  const state: Job = await api()
+  if (!state?.index || !state.attempts) throw Error('No publisher state')
+  const known = new Set(Object.values(state.index).flatMap((snap) => Object.values(snap.shards)))
+  const status: Partial<Record<Feed, string>> = {}
+  for (const id of feeds) {
+    try {
+      status[id] = await updateOne(id, state, known, request, api)
+    } catch {
+      status[id] = 'failed'
+    }
+  }
+  return status
+}

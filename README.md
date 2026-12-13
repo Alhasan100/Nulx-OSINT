@@ -1,0 +1,46 @@
+# OSINT Search
+
+[Open OSINT Search](https://osint.nulxlinux.com/) · [Decoder](https://osint.nulxlinux.com/decoder) · [Sources](https://osint.nulxlinux.com/sources) · [Privacy](https://osint.nulxlinux.com/privacy)
+
+OSINT Search helps analysts check an indicator from an alert against existing public reports. It does not visit the submitted address. You can compare up to five indicators, inspect timestamps and coverage, and copy a case summary. No account is required.
+
+![Desktop search workspace](images/search.png)
+
+## Checking an alert
+
+Paste a public IP address, domain, HTTP or HTTPS URL, file digest, certificate fingerprint or exact CVE ID. Check the detected type and press Enter. Use Ctrl+K or Cmd+K to return to the search field.
+
+- **Platform index only** sends the selected indicator to this site. A URL is represented by its digest, hostname and registrable domain where available. A digest can still be sensitive.
+- **Local only** keeps the check in the browser. Use it for internal values, confidential data and local parsing. Files and email headers stay on the device.
+- **Analyze multiple** extracts candidates locally. Review the selection before comparing.
+- **Decoder** supports Base64 and Base64url, Base32, hex, binary, URL and form encoding, HTML entities, Unicode and JSON escapes, MIME, Quoted-Printable and domain names. Each layer requires a separate action. The loaded decoder works offline.
+
+![Two-step decoding example](images/decoder.png)
+
+## Reading the evidence
+
+Read the source name, scope, timestamp and limitations. A report for another page on a shared host is context. No known matches does not guarantee safety. A checksum comparison establishes whether two digests agree. It does not establish a publisher's identity.
+
+The public statistics count accepted lookups. They do not publish search terms, individual histories or profiles. Private cases and direct provider submissions are disabled. The IP reporting tool creates a local draft.
+
+## Open feed updater
+
+This repository contains the public guide and the scheduled updater. The web application and its operational configuration are maintained separately. The updater has no access to analyst searches, reports or account credentials.
+
+The [workflow](.github/workflows/refresh.yml) checks which feeds are due. Each source has its own minimum interval. GitHub may delay runs. A missed or invalid update leaves the last accepted snapshot in place. The site marks old data and excludes it from current verdicts. The [live source list](https://osint.nulxlinux.com/sources) shows the last successful retrieval and coverage for each feed.
+
+| Source | Coverage and reuse |
+| --- | --- |
+| [TweetFeed](https://tweetfeed.live/feeds/) | Community reports for IPs, domains, URLs, MD5 and SHA-256. CC0. |
+| [CERT Polska](https://cert.pl/en/warning-list/) | Active phishing domains focused on Poland. Subdomains inherit a listing. Warning List usage policy. |
+| [Feodo Tracker](https://feodotracker.abuse.ch/blocklist/) and [SSLBL](https://sslbl.abuse.ch/) | Recommended botnet IP list and SHA-1 certificate fingerprints. [abuse.ch terms](https://abuse.ch/terms-of-use/), section 3.4. Old snapshots are historical. |
+| [Infoblox Threat Intel](https://github.com/infobloxopen/threat-intelligence/tree/main/indicators) | Campaign indicators by Infoblox under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Selected fields are normalized, deduplicated and partitioned by digest. |
+| [CISA KEV](https://github.com/cisagov/kev-data) | Exact CVE catalog entries, dates and recommended actions. CC0. |
+
+To test the updater offline after installing its locked dependencies, use Node.js 24, run `npm ci --ignore-scripts` and then `npm test`. Publishing is restricted to this repository's scheduled or manually dispatched workflow on the main branch. The updater uses a short-lived GitHub identity. No long-lived Cloudflare credentials are needed in GitHub.
+
+## Contact
+
+[Alhasan Al-Hmondi on LinkedIn](https://www.linkedin.com/in/alhasan-alhmondi/) · [contact@nulxlinux.com](mailto:contact@nulxlinux.com)
+
+For disputed reports, contact the original provider. Please do not post case data, confidential indicators or personal information in public issues.
